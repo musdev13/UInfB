@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Course, Department, Teacher
+from .models import Course, Department, Enrollment, Student, Teacher
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -44,4 +44,27 @@ class CourseSerializer(serializers.ModelSerializer):
             'teacher_id',
             'department_id',
         )
+        read_only_fields = fields
+
+
+class StudentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Student
+        fields = (
+            'id',
+            'first_name',
+            'last_name',
+            'email',
+            'date_of_birth',
+            'enrollment_date',
+        )
+        read_only_fields = ('id',)
+
+
+class StudentCourseEnrollmentSerializer(serializers.ModelSerializer):
+    course = CourseSerializer(read_only=True)
+
+    class Meta:
+        model = Enrollment
+        fields = ('course', 'enrollment_date', 'grade', 'status')
         read_only_fields = fields
