@@ -5,11 +5,12 @@ from rest_framework.decorators import action
 from rest_framework.filters import SearchFilter
 from rest_framework.response import Response
 
-from .models import Course, Department, Student, Teacher
+from .models import Course, Department, Enrollment, Student, Teacher
 from .serializers import (
     CourseSerializer,
     CourseStudentEnrollmentSerializer,
     DepartmentSerializer,
+    EnrollmentSerializer,
     StudentCourseEnrollmentSerializer,
     StudentSerializer,
     TeacherSerializer,
@@ -103,3 +104,13 @@ class CourseViewSet(viewsets.ModelViewSet):
                 {'detail': 'Cannot delete a course that has student enrollments.'},
                 status=status.HTTP_409_CONFLICT,
             )
+
+
+class EnrollmentViewSet(viewsets.ModelViewSet):
+    queryset = Enrollment.objects.select_related(
+        'student',
+        'course',
+        'course__teacher',
+        'course__department',
+    ).order_by('id')
+    serializer_class = EnrollmentSerializer

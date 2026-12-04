@@ -83,3 +83,39 @@ class CourseStudentEnrollmentSerializer(serializers.ModelSerializer):
         model = Enrollment
         fields = ('student', 'enrollment_date', 'grade', 'status')
         read_only_fields = fields
+
+
+class EnrollmentSerializer(serializers.ModelSerializer):
+    student_id = serializers.PrimaryKeyRelatedField(
+        source='student',
+        queryset=Student.objects.all(),
+    )
+    course_id = serializers.PrimaryKeyRelatedField(
+        source='course',
+        queryset=Course.objects.all(),
+    )
+
+    class Meta:
+        model = Enrollment
+        fields = (
+            'id',
+            'student_id',
+            'course_id',
+            'enrollment_date',
+            'grade',
+            'status',
+        )
+        read_only_fields = ('id',)
+
+    def validate(self, attrs):
+        status_value = attrs.get(
+            'status',
+            self.instance.status if self.instance else Enrollment.Status.IN_PROGRESS,
+        )
+        grade = attrs.get('grade', self.instance.grade if self.instance else None)
+        if status_value == Enrollment.Status.IN_PROGRESS and grade is not None:
+            raise serializers.ValidationError(
+                {'grade': 'A grade can only be set after the course is finished.'}
+            )
+
+        return attrs

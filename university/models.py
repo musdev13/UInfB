@@ -1,4 +1,4 @@
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -68,9 +68,9 @@ class Course(models.Model):
 
 class Enrollment(models.Model):
     class Status(models.TextChoices):
-        ENROLLED = 'enrolled', 'Enrolled'
+        IN_PROGRESS = 'in_progress', 'In Progress'
         COMPLETED = 'completed', 'Completed'
-        WITHDRAWN = 'withdrawn', 'Withdrawn'
+        FAILED = 'failed', 'Failed'
 
     student = models.ForeignKey(
         Student,
@@ -83,11 +83,17 @@ class Enrollment(models.Model):
         related_name='enrollments',
     )
     enrollment_date = models.DateField(default=timezone.localdate)
-    grade = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    grade = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
     status = models.CharField(
-        max_length=9,
+        max_length=11,
         choices=Status.choices,
-        default=Status.ENROLLED,
+        default=Status.IN_PROGRESS,
     )
 
     class Meta:
@@ -98,9 +104,23 @@ class Enrollment(models.Model):
             ),
             models.CheckConstraint(
                 condition=models.Q(
-                    status__in=['enrolled', 'completed', 'withdrawn'],
+                    status__in=['in_progress', 'completed', 'failed'],
                 ),
                 name='enrollment_status_valid',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(grade__isnull=True)
+                    | models.Q(grade__gte=0, grade__lte=100)
+                ),
+                name='enrollment_grade_0_100',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(status='in_progress')
+                    | models.Q(grade__isnull=True)
+                ),
+                name='in_progress_grade_null',
             ),
         ]
 
