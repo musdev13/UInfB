@@ -31,8 +31,14 @@ class TeacherSerializer(serializers.ModelSerializer):
 
 
 class CourseSerializer(serializers.ModelSerializer):
-    teacher_id = serializers.PrimaryKeyRelatedField(source='teacher', read_only=True)
-    department_id = serializers.PrimaryKeyRelatedField(source='department', read_only=True)
+    teacher_id = serializers.PrimaryKeyRelatedField(
+        source='teacher',
+        queryset=Teacher.objects.all(),
+    )
+    department_id = serializers.PrimaryKeyRelatedField(
+        source='department',
+        queryset=Department.objects.all(),
+    )
 
     class Meta:
         model = Course
@@ -44,7 +50,7 @@ class CourseSerializer(serializers.ModelSerializer):
             'teacher_id',
             'department_id',
         )
-        read_only_fields = fields
+        read_only_fields = ('id',)
 
 
 class StudentSerializer(serializers.ModelSerializer):
@@ -67,4 +73,13 @@ class StudentCourseEnrollmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Enrollment
         fields = ('course', 'enrollment_date', 'grade', 'status')
+        read_only_fields = fields
+
+
+class CourseStudentEnrollmentSerializer(serializers.ModelSerializer):
+    student = StudentSerializer(read_only=True)
+
+    class Meta:
+        model = Enrollment
+        fields = ('student', 'enrollment_date', 'grade', 'status')
         read_only_fields = fields

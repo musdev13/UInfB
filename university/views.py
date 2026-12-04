@@ -1,11 +1,14 @@
 from django.db.models.deletion import ProtectedError
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.filters import SearchFilter
 from rest_framework.response import Response
 
-from .models import Department, Student, Teacher
+from .models import Course, Department, Student, Teacher
 from .serializers import (
     CourseSerializer,
+    CourseStudentEnrollmentSerializer,
     DepartmentSerializer,
     StudentCourseEnrollmentSerializer,
     StudentSerializer,
@@ -74,5 +77,29 @@ class StudentViewSet(viewsets.ModelViewSet):
         except ProtectedError:
             return Response(
                 {'detail': 'Cannot delete a student who has course enrollments.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+
+class CourseViewSet(viewsets.ModelViewSet):
+    queryset = Course.objects.select_related('teacher', 'department').order_by('id')
+    serializer_class = CourseSerializer
+    filter_backends = (DjangoFilterBackend, SearchFilter)
+    filterset_fields = ('department',)
+    search_fields = ('name',)
+
+    @action(detail=True, methods=['get'])
+    def students(self, request, pk=None):
+        course = self.get_object()
+        enrollments = course.enrollments.select_related('student')
+        serializer = CourseStudentEnrollmentSerializer(enrollments, many=True)
+        return Response(serializer.data)
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {'detail': 'Cannot delete a course that has student enrollments.'},
                 status=status.HTTP_409_CONFLICT,
             )
