@@ -1,4 +1,4 @@
-# University API
+# UInfB API
 
 Учебный REST API на Django REST Framework для управления кафедрами, преподавателями, студентами, курсами и записями на курсы. PostgreSQL запускается через Docker Compose.
 
