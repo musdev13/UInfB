@@ -15,7 +15,7 @@ def api_exception_handler(exc, context):
         return None
 
     details = response.data
-    if isinstance(details, dict) and set(details) == {'detail'}:
+    if isinstance(details, dict) and len(details) == 1 and 'detail' in details:
         details = details['detail']
 
     response_detail = (

@@ -1,10 +1,11 @@
 from django.db.models.deletion import ProtectedError
-from django_filters.rest_framework import DjangoFilterBackend
+from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
-from rest_framework import viewsets
-from rest_framework.decorators import action
-from rest_framework.filters import SearchFilter
+from rest_framework import status
+from rest_framework.exceptions import MethodNotAllowed
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from .exceptions import ResourceConflict
 from .models import Course, Department, Enrollment, Student, Teacher
@@ -19,114 +20,300 @@ from .serializers import (
 )
 
 
-class PaginatedRelatedListMixin:
-    def paginated_list(self, queryset, serializer_class):
-        page = self.paginate_queryset(queryset)
+class PaginatedListMixin:
+    def paginated_response(self, request, queryset, serializer_class):
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(queryset, request, view=self)
         serializer = serializer_class(
             page if page is not None else queryset,
             many=True,
-            context=self.get_serializer_context(),
+            context={'request': request, 'view': self},
         )
         if page is not None:
-            return self.get_paginated_response(serializer.data)
+            return paginator.get_paginated_response(serializer.data)
         return Response(serializer.data)
 
 
-class DepartmentViewSet(PaginatedRelatedListMixin, viewsets.ModelViewSet):
-    queryset = Department.objects.all().order_by('id')
-    serializer_class = DepartmentSerializer
-
-    @extend_schema(responses=TeacherSerializer(many=True))
-    @action(detail=True, methods=['get'])
-    def teachers(self, request, pk=None):
-        department = self.get_object()
-        return self.paginated_list(
-            department.teachers.order_by('id'),
-            TeacherSerializer,
+class DepartmentListView(PaginatedListMixin, APIView):
+    def get(self, request):
+        return self.paginated_response(
+            request,
+            Department.objects.all().order_by('id'),
+            DepartmentSerializer,
         )
 
-    def destroy(self, request, *args, **kwargs):
+    def post(self, request):
+        serializer = DepartmentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class DepartmentDetailView(APIView):
+    def get_object(self, pk):
+        return get_object_or_404(Department, pk=pk)
+
+    def get(self, request, pk):
+        department = self.get_object(pk)
+        return Response(DepartmentSerializer(department).data)
+
+    def put(self, request, pk):
+        department = self.get_object(pk)
+        serializer = DepartmentSerializer(department, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def patch(self, request, pk):
+        department = self.get_object(pk)
+        serializer = DepartmentSerializer(department, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        department = self.get_object(pk)
         try:
-            return super().destroy(request, *args, **kwargs)
+            department.delete()
         except ProtectedError as exc:
             raise ResourceConflict(
                 'Cannot delete a department that has related teachers or courses.'
             ) from exc
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class TeacherViewSet(PaginatedRelatedListMixin, viewsets.ModelViewSet):
-    queryset = Teacher.objects.select_related('department').order_by('id')
-    serializer_class = TeacherSerializer
+class DepartmentTeacherListView(PaginatedListMixin, APIView):
+    @extend_schema(responses=TeacherSerializer(many=True))
+    def get(self, request, pk):
+        department = get_object_or_404(Department, pk=pk)
+        return self.paginated_response(
+            request,
+            department.teachers.select_related('department').order_by('id'),
+            TeacherSerializer,
+        )
 
+
+class TeacherListView(PaginatedListMixin, APIView):
+    def get(self, request):
+        return self.paginated_response(
+            request,
+            Teacher.objects.select_related('department').order_by('id'),
+            TeacherSerializer,
+        )
+
+    def post(self, request):
+        serializer = TeacherSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class TeacherDetailView(APIView):
+    def get_object(self, pk):
+        return get_object_or_404(Teacher.objects.select_related('department'), pk=pk)
+
+    def get(self, request, pk):
+        return Response(TeacherSerializer(self.get_object(pk)).data)
+
+    def put(self, request, pk):
+        teacher = self.get_object(pk)
+        serializer = TeacherSerializer(teacher, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def patch(self, request, pk):
+        teacher = self.get_object(pk)
+        serializer = TeacherSerializer(teacher, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        teacher = self.get_object(pk)
+        try:
+            teacher.delete()
+        except ProtectedError as exc:
+            raise ResourceConflict('Cannot delete a teacher who has related courses.') from exc
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TeacherCourseListView(PaginatedListMixin, APIView):
     @extend_schema(responses=CourseSerializer(many=True))
-    @action(detail=True, methods=['get'])
-    def courses(self, request, pk=None):
-        teacher = self.get_object()
-        return self.paginated_list(
-            teacher.courses.order_by('id'),
+    def get(self, request, pk):
+        teacher = get_object_or_404(Teacher, pk=pk)
+        return self.paginated_response(
+            request,
+            teacher.courses.select_related('teacher', 'department').order_by('id'),
             CourseSerializer,
         )
 
-    def destroy(self, request, *args, **kwargs):
-        try:
-            return super().destroy(request, *args, **kwargs)
-        except ProtectedError as exc:
-            raise ResourceConflict('Cannot delete a teacher who has related courses.') from exc
 
-
-class StudentViewSet(PaginatedRelatedListMixin, viewsets.ModelViewSet):
-    queryset = Student.objects.all().order_by('id')
-    serializer_class = StudentSerializer
-
-    @extend_schema(responses=StudentCourseEnrollmentSerializer(many=True))
-    @action(detail=True, methods=['get'])
-    def courses(self, request, pk=None):
-        student = self.get_object()
-        enrollments = student.enrollments.select_related(
-            'course',
-            'course__teacher',
-            'course__department',
+class StudentListView(PaginatedListMixin, APIView):
+    def get(self, request):
+        return self.paginated_response(
+            request,
+            Student.objects.all().order_by('id'),
+            StudentSerializer,
         )
-        return self.paginated_list(
-            enrollments.order_by('id'),
+
+    def post(self, request):
+        serializer = StudentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class StudentDetailView(APIView):
+    def get_object(self, pk):
+        return get_object_or_404(Student, pk=pk)
+
+    def get(self, request, pk):
+        return Response(StudentSerializer(self.get_object(pk)).data)
+
+    def put(self, request, pk):
+        student = self.get_object(pk)
+        serializer = StudentSerializer(student, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def patch(self, request, pk):
+        student = self.get_object(pk)
+        serializer = StudentSerializer(student, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        student = self.get_object(pk)
+        try:
+            student.delete()
+        except ProtectedError as exc:
+            raise ResourceConflict('Cannot delete a student who has course enrollments.') from exc
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class StudentCourseListView(PaginatedListMixin, APIView):
+    @extend_schema(responses=StudentCourseEnrollmentSerializer(many=True))
+    def get(self, request, pk):
+        student = get_object_or_404(Student, pk=pk)
+        return self.paginated_response(
+            request,
+            student.enrollments.select_related(
+                'course',
+                'course__teacher',
+                'course__department',
+            ).order_by('id'),
             StudentCourseEnrollmentSerializer,
         )
 
-    def destroy(self, request, *args, **kwargs):
+
+class CourseListView(PaginatedListMixin, APIView):
+    def get(self, request):
+        queryset = Course.objects.select_related('teacher', 'department').order_by('id')
+        department_id = request.query_params.get('department')
+        if department_id:
+            queryset = queryset.filter(department_id=department_id)
+        search = request.query_params.get('search')
+        if search:
+            queryset = queryset.filter(name__icontains=search)
+        return self.paginated_response(request, queryset, CourseSerializer)
+
+    def post(self, request):
+        serializer = CourseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class CourseDetailView(APIView):
+    def get_object(self, pk):
+        return get_object_or_404(
+            Course.objects.select_related('teacher', 'department'),
+            pk=pk,
+        )
+
+    def get(self, request, pk):
+        return Response(CourseSerializer(self.get_object(pk)).data)
+
+    def put(self, request, pk):
+        course = self.get_object(pk)
+        serializer = CourseSerializer(course, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def patch(self, request, pk):
+        course = self.get_object(pk)
+        serializer = CourseSerializer(course, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        course = self.get_object(pk)
         try:
-            return super().destroy(request, *args, **kwargs)
+            course.delete()
         except ProtectedError as exc:
-            raise ResourceConflict('Cannot delete a student who has course enrollments.') from exc
+            raise ResourceConflict('Cannot delete a course that has student enrollments.') from exc
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class CourseViewSet(PaginatedRelatedListMixin, viewsets.ModelViewSet):
-    queryset = Course.objects.select_related('teacher', 'department').order_by('id')
-    serializer_class = CourseSerializer
-    filter_backends = (DjangoFilterBackend, SearchFilter)
-    filterset_fields = ('department',)
-    search_fields = ('name',)
-
+class CourseStudentListView(PaginatedListMixin, APIView):
     @extend_schema(responses=CourseStudentEnrollmentSerializer(many=True))
-    @action(detail=True, methods=['get'])
-    def students(self, request, pk=None):
-        course = self.get_object()
-        enrollments = course.enrollments.select_related('student').order_by('id')
-        return self.paginated_list(enrollments, CourseStudentEnrollmentSerializer)
-
-    def destroy(self, request, *args, **kwargs):
-        try:
-            return super().destroy(request, *args, **kwargs)
-        except ProtectedError as exc:
-            raise ResourceConflict(
-                'Cannot delete a course that has student enrollments.'
-            ) from exc
+    def get(self, request, pk):
+        course = get_object_or_404(Course, pk=pk)
+        return self.paginated_response(
+            request,
+            course.enrollments.select_related('student').order_by('id'),
+            CourseStudentEnrollmentSerializer,
+        )
 
 
-class EnrollmentViewSet(PaginatedRelatedListMixin, viewsets.ModelViewSet):
-    queryset = Enrollment.objects.select_related(
-        'student',
-        'course',
-        'course__teacher',
-        'course__department',
-    ).order_by('id')
-    serializer_class = EnrollmentSerializer
+class EnrollmentListView(PaginatedListMixin, APIView):
+    def get(self, request):
+        queryset = Enrollment.objects.select_related(
+            'student',
+            'course',
+            'course__teacher',
+            'course__department',
+        ).order_by('id')
+        return self.paginated_response(request, queryset, EnrollmentSerializer)
+
+    def post(self, request):
+        serializer = EnrollmentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class EnrollmentDetailView(APIView):
+    def get_object(self, pk):
+        return get_object_or_404(
+            Enrollment.objects.select_related(
+                'student',
+                'course',
+                'course__teacher',
+                'course__department',
+            ),
+            pk=pk,
+        )
+
+    def get(self, request, pk):
+        return Response(EnrollmentSerializer(self.get_object(pk)).data)
+
+    def put(self, request, pk):
+        raise MethodNotAllowed('PUT')
+
+    def patch(self, request, pk):
+        enrollment = self.get_object(pk)
+        serializer = EnrollmentSerializer(enrollment, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        enrollment = self.get_object(pk)
+        enrollment.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
