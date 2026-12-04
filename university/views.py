@@ -1,9 +1,11 @@
 from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.reverse import reverse
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -18,6 +20,22 @@ from .serializers import (
     StudentSerializer,
     TeacherSerializer,
 )
+
+
+class ApiRootView(APIView):
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        return Response(
+            {
+                'departments': reverse('department-list', request=request),
+                'teachers': reverse('teacher-list', request=request),
+                'students': reverse('student-list', request=request),
+                'courses': reverse('course-list', request=request),
+                'enrollments': reverse('enrollment-list', request=request),
+                'docs': reverse('swagger-ui', request=request),
+                'schema': reverse('schema', request=request),
+            }
+        )
 
 
 class PaginatedListMixin:

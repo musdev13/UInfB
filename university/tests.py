@@ -58,6 +58,26 @@ class UniversityApiTests(APITestCase):
             department=self.other_department,
         )
 
+    def test_api_root_lists_resources_and_documentation(self):
+        response = self.client.get(reverse('api-root'))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            set(response.data),
+            {
+                'departments',
+                'teachers',
+                'students',
+                'courses',
+                'enrollments',
+                'docs',
+                'schema',
+            },
+        )
+        self.assertTrue(response.data['departments'].endswith(reverse('department-list')))
+        self.assertTrue(response.data['docs'].endswith(reverse('swagger-ui')))
+        self.assertTrue(response.data['schema'].endswith(reverse('schema')))
+
     def test_department_crud_and_paginated_list(self):
         list_url = reverse('department-list')
         create_data = {

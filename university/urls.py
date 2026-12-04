@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    ApiRootView,
     CourseDetailView,
     CourseListView,
     CourseStudentListView,
@@ -18,6 +19,7 @@ from .views import (
 )
 
 urlpatterns = [
+    path('', ApiRootView.as_view(), name='api-root'),
     path('departments/', DepartmentListView.as_view(), name='department-list'),
     path('departments/<int:pk>/', DepartmentDetailView.as_view(), name='department-detail'),
     path(
